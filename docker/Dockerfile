@@ -75,6 +75,7 @@ LABEL version=${BUILDVER} code.branch=${COMMITBRANCH} code.commit=${COMMITSHA}
 
 # ncepbufr's compiled extension is built with gfortran and needs libgfortran.so.5 at runtime.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install --no-install-recommends -y libgfortran5 \
     && rm -rf /var/lib/apt/lists/*
 

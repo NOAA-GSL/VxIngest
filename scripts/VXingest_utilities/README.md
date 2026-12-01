@@ -14,7 +14,7 @@ run_ingest.sh executes one or more ingest job spec ids and performs the full pip
 2. Extracts any transfer tar.gz archives written by ingest.
 3. Imports JSON and JSON.GZ documents with vximporter.
 4. For MODEL jobs, derives and runs CTC and SUMS jobs.
-5. Runs VxMetadataUpdater when at least one job run succeeded.
+5. Runs VxMetadataUpdater when enabled and at least one job run succeeded.
 6. Prints one final SUCCESS or FAILED status message.
 
 ### Usage
@@ -66,6 +66,7 @@ cd ${HOME}/VxIngest
 - VXIMPORTER_DOCKER_USER (default: DOCKER_RUN_USER)
 - VXIMPORTER_WORKERS (default: 16)
 - VXIMPORTER_BATCH_SIZE (default: 1000)
+- VX_METADATA_UPDATER_ENABLED (default: 1; set to 0 to skip metadata updates)
 - VX_METADATA_UPDATER_IMAGE (default: ghcr.io/noaa-gsl/vxmetadataupdater:latest)
 - VX_METADATA_UPDATER_SETTINGS (default: unset, container defaults used)
 - VX_METADATA_UPDATER_DOCKER_USER (default: uid:gid of CREDENTIALS_FILE)
@@ -102,3 +103,4 @@ cd ${HOME}/VxIngest
   - JS:METAR:MODEL:HRRR_OPS:schedule:job:V01
 - Temporary job directories are cleaned up automatically, including on interrupt/termination.
 - When a MODEL job fails, derived CTC and SUMS jobs for that MODEL are skipped.
+- Skipping metadata updates can leave metadata stale until a later update runs.

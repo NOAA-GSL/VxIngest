@@ -3,7 +3,7 @@
 # Script: run_ingest.sh
 # Description: Runs one or more ingest job specs, imports emitted documents,
 #              optionally runs derived CTC and SUMS jobs for MODEL jobs,
-#              and updates metadata when at least one job run succeeds.
+#              and optionally updates metadata when at least one job run succeeds.
 # Usage: ./run_ingest.sh job_spec_id1 [job_spec_id2 ...]
 # ------------------------------------------------------------------------------
 
@@ -13,7 +13,7 @@
 # 3) For each requested job id, run ingest, extract transfer archives,
 #    and import JSON/JSON.GZ output via vximporter.
 # 4) For MODEL job ids, derive and run associated CTC and SUMS jobs.
-# 5) Run metadata updater if one or more job runs succeeded.
+# 5) Run metadata updater if enabled and one or more job runs succeeded.
 # 6) Coordinate metadata updates across hosts with an NFS-safe lock.
 # 7) Print one final SUCCESS/FAILED message.
 
@@ -55,6 +55,7 @@ Optional environment:
 	VXIMPORTER_DOCKER_USER             Default: DOCKER_RUN_USER
 	VXIMPORTER_WORKERS                 Default: 16
 	VXIMPORTER_BATCH_SIZE              Default: 1000
+	VX_METADATA_UPDATER_ENABLED        Default: 1 (set to 0 to skip metadata updates)
 	VX_METADATA_UPDATER_IMAGE          Default: ghcr.io/noaa-gsl/vxmetadataupdater:latest
 	VX_METADATA_UPDATER_SETTINGS       Default: unset (image defaults used)
 	VX_METADATA_UPDATER_DOCKER_USER    Default: uid:gid of CREDENTIALS_FILE
@@ -463,6 +464,7 @@ establish_environment() {
 	metadata_updater_settings="${VX_METADATA_UPDATER_SETTINGS:-}"
 	metadata_updater_settings_container="/app/settings.json"
 	metadata_updater_docker_user="${VX_METADATA_UPDATER_DOCKER_USER:-}"
+	metadata_updater_enabled="${VX_METADATA_UPDATER_ENABLED-1}"
 	log_level="${LOG_LEVEL:-INFO}"
 }
 
@@ -603,8 +605,12 @@ fi
 # establish the environment variables for the run
 if [[ "${can_run_jobs}" -eq 1 ]]; then
 	establish_environment
+	if [[ "${metadata_updater_enabled}" != "0" && "${metadata_updater_enabled}" != "1" ]]; then
+		echo "Error: VX_METADATA_UPDATER_ENABLED must be 0 or 1; got '${metadata_updater_enabled}'." >&2
+		exit 1
+	fi
 	# Credentials ownership is used for metadata updater docker --user.
-	if [[ -z "${metadata_updater_docker_user}" ]]; then
+	if [[ "${metadata_updater_enabled}" == "1" && -z "${metadata_updater_docker_user}" ]]; then
 		if ! metadata_updater_docker_user="$(stat -c '%u:%g' "${CREDENTIALS_FILE}" 2>/dev/null || stat -f '%u:%g' "${CREDENTIALS_FILE}")"; then
 			failed=1
 			can_run_jobs=0
@@ -615,7 +621,9 @@ if [[ "${can_run_jobs}" -eq 1 ]]; then
 	if [[ "${can_run_jobs}" -eq 1 ]]; then
 		run_jobs "$@"
 		# Update metadata only when at least one job run succeeded.
-		if [[ "${success_count}" -gt 0 ]]; then
+		if [[ "${metadata_updater_enabled}" == "0" ]]; then
+			echo "Skipping metadata updater: VX_METADATA_UPDATER_ENABLED=0."
+		elif [[ "${success_count}" -gt 0 ]]; then
 			run_metadata_updater
 		else
 			echo "Skipping metadata updater: success_count=${success_count}; requires success_count > 0."

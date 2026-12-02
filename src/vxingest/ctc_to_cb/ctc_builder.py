@@ -758,7 +758,12 @@ class CTCBuilder(Builder):
             for elem in list(_result1):
                 _domain_stations.append(elem.fields["name"])
             _domain_stations.sort()
-            return _domain_stations
+            blacklisted_station_ids = self._get_blacklisted_station_ids()
+            return [
+                station
+                for station in _domain_stations
+                if station not in blacklisted_station_ids
+            ]
         except Exception as _e:
             logger.error(
                 "%s: Exception with builder: error: %s",
@@ -780,7 +785,12 @@ class CTCBuilder(Builder):
             doc = self.load_spec["collection"].get(classic_station_id.strip())
             classic_stations = doc.content_as[dict]["stations"]
             classic_stations.sort()
-            return classic_stations
+            blacklisted_station_ids = self._get_blacklisted_station_ids()
+            return [
+                station
+                for station in classic_stations
+                if station not in blacklisted_station_ids
+            ]
         except Exception as _e:
             logger.error(
                 "%s: Exception with builder: error: %s",
@@ -829,7 +839,12 @@ class CTCBuilder(Builder):
                 ):
                     _domain_stations.append(row["name"])
             _domain_stations.sort()
-            return _domain_stations
+            blacklisted_station_ids = self._get_blacklisted_station_ids()
+            return [
+                station
+                for station in _domain_stations
+                if station not in blacklisted_station_ids
+            ]
         except Exception as _e:
             logger.error(
                 "%s: Exception with builder: error: %s",
@@ -865,7 +880,12 @@ class CTCBuilder(Builder):
                     and version='V01'"""
             result = self.load_spec["cluster"].query(stmnt, read_only=True)
             self._station_geo_metadata_cache[self.subset] = list(result)
-        return self._station_geo_metadata_cache[self.subset]
+        blacklisted_station_ids = self._get_blacklisted_station_ids()
+        return [
+            row
+            for row in self._station_geo_metadata_cache[self.subset]
+            if row["name"] not in blacklisted_station_ids
+        ]
 
 
 # Concrete builders

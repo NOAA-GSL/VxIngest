@@ -5,6 +5,7 @@ Builder - Parent class for all Builders
 import logging
 import math
 import numbers
+import os
 import time
 from pathlib import Path
 
@@ -35,10 +36,26 @@ class Builder:
         # CTC builders cannot init the ingest_document or the template, they get set in the build_document
         self.template = None if ingest_document is None else ingest_document["template"]
         self.load_spec = load_spec
+        self.collection = None
+        self._blacklisted_station_ids: set[str] | None = None
         self.an_id = None
         self.document_map = {}
         # self.do_profiling = True  # set to True to enable build_document profiling
         self.do_profiling = False
+
+    def _get_blacklisted_station_ids(self) -> set[str]:
+        if os.environ.get("VXINGEST_FILTER_BLACKLISTED_STATIONS") != "1":
+            return set()
+        if self._blacklisted_station_ids is None:
+            document_id = f"MD:V01:{self.collection}:blackStationReference"
+            document = self.load_spec["common_collection"].get(document_id)
+            station_ids = document.content_as[dict].get("stationIds")
+            if not isinstance(station_ids, list) or not all(
+                isinstance(station_id, str) for station_id in station_ids
+            ):
+                raise ValueError(f"{document_id}: stationIds must be a list of strings")
+            self._blacklisted_station_ids = set(station_ids)
+        return self._blacklisted_station_ids
 
     @staticmethod
     def is_a_number(value):

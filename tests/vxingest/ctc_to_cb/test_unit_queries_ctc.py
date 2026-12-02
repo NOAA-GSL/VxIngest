@@ -1,17 +1,181 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
 from couchbase.auth import PasswordAuthenticator
 from couchbase.cluster import Cluster
+from couchbase.exceptions import DocumentNotFoundException
 from couchbase.options import ClusterOptions, ClusterTimeoutOptions, QueryOptions
 
-from vxingest.ctc_to_cb.ctc_builder import CTCModelObsBuilderV01
+from vxingest.ctc_to_cb.ctc_builder import CTCBuilder, CTCModelObsBuilderV01
 
 
-def test_region_station_queries_cached_but_geo_filter_remains_epoch_specific():
+@pytest.fixture
+def station_builder(monkeypatch):
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "1")
+    stations = [
+        {"name": name, "geo": [{"lat": 10, "lon": 10}]}
+        for name in ["KBBB", "KAAA", "KCCC"]
+    ]
+    cluster = MagicMock()
+    cluster.query.side_effect = lambda statement, **kwargs: (
+        [{"br_lat": 0, "br_lon": 20, "tl_lat": 20, "tl_lon": 0}]
+        if "docType='region'" in statement
+        else stations
+    )
+    cluster.search_query.return_value = [
+        SimpleNamespace(fields={"name": row["name"]}) for row in stations
+    ]
+    collection = MagicMock()
+    collection.get.return_value.content_as = {
+        dict: {"stations": [row["name"] for row in stations]}
+    }
+    common_collection = MagicMock()
+    common_collection.get.return_value.content_as = {
+        dict: {"stationIds": ["KBBB", "KCCC", "UNKNOWN"]}
+    }
+    builder = CTCBuilder(
+        {
+            "cluster": cluster,
+            "collection": collection,
+            "common_collection": common_collection,
+        },
+        None,
+    )
+    builder.bucket = "vxdata"
+    builder.scope = "_default"
+    builder.collection = "METAR"
+    builder.subset = "METAR"
+    return builder
+
+
+def station_lookup(builder, method):
+    lookup = getattr(builder, method)
+    if method == "get_stations_for_region_by_sort":
+        return lookup("region", 5)
+    if method == "_get_station_geo_metadata":
+        return [row["name"] for row in lookup()]
+    return lookup("region")
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_stations_for_region_by_geosearch",
+        "get_legacy_stations_for_region",
+        "get_stations_for_region_by_sort",
+        "_get_station_geo_metadata",
+    ],
+)
+@pytest.mark.parametrize("collection", ["METAR", "OTHER"])
+@pytest.mark.parametrize(
+    ("blacklist", "allowed"),
+    [
+        (["KBBB", "KCCC", "UNKNOWN"], ["KAAA"]),
+        ([], ["KAAA", "KBBB", "KCCC"]),
+        (["KAAA", "KBBB", "KCCC"], []),
+    ],
+)
+def test_unit_station_lookups_exclude_blacklisted_stations(
+    station_builder, method, collection, blacklist, allowed
+):
+    builder = station_builder
+    builder.collection = collection
+    builder.subset = "OTHER"
+    common_collection = builder.load_spec["common_collection"]
+    common_collection.get.return_value.content_as = {dict: {"stationIds": blacklist}}
+
+    expected = allowed
+    if method == "_get_station_geo_metadata":
+        expected = [name for name in ["KBBB", "KAAA", "KCCC"] if name in expected]
+    assert station_lookup(builder, method) == expected
+    assert station_lookup(builder, method) == expected
+    common_collection.get.assert_called_once_with(
+        f"MD:V01:{builder.collection}:blackStationReference"
+    )
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_stations_for_region_by_geosearch",
+        "get_legacy_stations_for_region",
+        "get_stations_for_region_by_sort",
+        "_get_station_geo_metadata",
+    ],
+)
+@pytest.mark.parametrize("enabled", [None, "0"])
+def test_unit_disabled_station_filter_does_not_read_blacklist(
+    station_builder, monkeypatch, method, enabled
+):
+    if enabled is None:
+        monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS")
+    else:
+        monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", enabled)
+
+    expected = (
+        ["KBBB", "KAAA", "KCCC"]
+        if method == "_get_station_geo_metadata"
+        else ["KAAA", "KBBB", "KCCC"]
+    )
+    assert station_lookup(station_builder, method) == expected
+    assert station_builder._get_blacklisted_station_ids() == set()
+    station_builder.load_spec["common_collection"].get.assert_not_called()
+
+
+def test_unit_disabling_station_filter_bypasses_cached_blacklist(
+    station_builder, monkeypatch
+):
+    assert station_builder._get_blacklisted_station_ids() == {
+        "KBBB",
+        "KCCC",
+        "UNKNOWN",
+    }
+
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    assert station_builder._get_blacklisted_station_ids() == set()
+    assert station_builder.get_stations_for_region_by_sort("region", 5) == [
+        "KAAA",
+        "KBBB",
+        "KCCC",
+    ]
+
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "1")
+    assert station_builder.get_stations_for_region_by_sort("region", 5) == ["KAAA"]
+    station_builder.load_spec["common_collection"].get.assert_called_once()
+
+
+@pytest.mark.parametrize("station_ids", [None, "KAAA", ["KAAA", 123]])
+def test_unit_station_blacklist_rejects_invalid_station_ids(
+    station_builder, station_ids
+):
+    station_builder.load_spec["common_collection"].get.return_value.content_as = {
+        dict: {"stationIds": station_ids}
+    }
+    with pytest.raises(ValueError, match="stationIds"):
+        station_builder._get_station_geo_metadata()
+
+
+def test_unit_station_blacklist_read_failure_is_not_ignored(station_builder, caplog):
+    station_builder.load_spec[
+        "common_collection"
+    ].get.side_effect = DocumentNotFoundException()
+
+    with pytest.raises(DocumentNotFoundException):
+        station_builder._get_station_geo_metadata()
+    assert station_builder.get_stations_for_region_by_sort("region", 5) is None
+    assert "Exception with builder" in caplog.text
+
+
+def test_region_station_queries_cached_but_geo_filter_remains_epoch_specific(
+    monkeypatch,
+):
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
+
     class StationQueryCluster:
         def __init__(self):
             self.statements = []

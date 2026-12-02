@@ -35,6 +35,29 @@ use this command to actually build the indexes.
 BUILD INDEX ON mdata (( SELECT RAW name FROM system:indexes WHERE keyspace_id = "mdata" AND state = 'deferred' ));
 ```
 
+## Station blacklist
+
+CTC and partial sums station lookups exclude blacklisted stations only when
+`VXINGEST_FILTER_BLACKLISTED_STATIONS=1`. Filtering is disabled by default;
+an unset variable or any value other than `1` makes the helper return an empty
+set without reading the blacklist document.
+
+When enabled, the blacklist is read from the worker's COMMON collection
+(`vxdata._default.COMMON` by default), using the document ID
+`MD:V01:{self.collection}:blackStationReference`. Its `stationIds` field must
+be a list of station ID strings; an empty list disables exclusions. For example,
+the `METAR` collection uses `MD:V01:METAR:blackStationReference`.
+
+This applies to geosearch, legacy region lists, latitude/longitude region
+filtering, and station geographic metadata for any current collection.
+Partial sums also filters RAOB station documents by their `wmoid` station ID,
+converted to a string, and preserves the existing elevation requirements for
+latitude/longitude filtering.
+The blacklist is cached for the builder's lifetime, but disabling filtering
+bypasses the cache. When filtering is enabled, missing documents, read
+errors, or invalid `stationIds` are not treated as an empty blacklist: metadata
+lookup raises, and region lookups use their existing logged-error behavior.
+
 ## Useful and interesting queries
 
 - This [page](https://docs.couchbase.com/server/current/fts/fts-geospatial-queries.html) talks about geospatial queries.

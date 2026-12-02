@@ -1,5 +1,9 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 
+from vxingest.partial_sums_to_cb.partial_sums_builder_parent import PartialSumsBuilder
 from vxingest.partial_sums_to_cb.Partial_sums_surface_builder import (
     PartialSumsSurfaceModelObsBuilderV01,
 )
@@ -43,6 +47,140 @@ def obs_data():
         },
     }
     return data
+
+
+@pytest.fixture
+def station_builder():
+    stations = [
+        {
+            "name": name,
+            "geo": [{"firstTime": 0, "lastTime": 10, "lat": 10, "lon": 10, "elev": 25}],
+        }
+        for name in ["KBBB", "KAAA"]
+    ]
+    cluster = MagicMock()
+    cluster.query.side_effect = lambda statement, **kwargs: (
+        [{"br_lat": 0, "br_lon": 20, "tl_lat": 20, "tl_lon": 0}]
+        if "docType='region'" in statement
+        else stations
+    )
+    cluster.search_query.return_value = [
+        SimpleNamespace(fields={"name": row["name"]}) for row in stations
+    ]
+    collection = MagicMock()
+    collection.get.return_value.content_as = {dict: {"stations": ["KBBB", "KAAA"]}}
+    common_collection = MagicMock()
+    common_collection.get.return_value.content_as = {dict: {"stationIds": ["KBBB"]}}
+    builder = PartialSumsBuilder(
+        {
+            "cluster": cluster,
+            "collection": collection,
+            "common_collection": common_collection,
+        },
+        None,
+    )
+    builder.bucket = "vxdata"
+    builder.scope = "_default"
+    builder.collection = "METAR"
+    builder.subset = "METAR"
+    return builder
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_stations_for_region_by_geosearch",
+        "get_legacy_stations_for_region",
+        "get_stations_for_region_by_sort",
+        "_get_station_geo_metadata",
+    ],
+)
+@pytest.mark.parametrize("enabled", [None, "0", "1"])
+def test_unit_partial_sums_station_blacklist(
+    station_builder, monkeypatch, method, enabled
+):
+    if enabled is None:
+        monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
+    else:
+        monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", enabled)
+    builder = station_builder
+    for _ in range(2):
+        lookup = getattr(builder, method)
+        if method == "_get_station_geo_metadata":
+            stations = [row["name"] for row in lookup()]
+            expected = ["KBBB", "KAAA"]
+        else:
+            stations = (
+                lookup("region", 5)
+                if method == "get_stations_for_region_by_sort"
+                else lookup("region")
+            )
+            expected = ["KAAA", "KBBB"]
+        assert stations == (["KAAA"] if enabled == "1" else expected)
+    if enabled == "1":
+        builder.load_spec["common_collection"].get.assert_called_once_with(
+            "MD:V01:METAR:blackStationReference"
+        )
+    else:
+        builder.load_spec["common_collection"].get.assert_not_called()
+
+
+def test_unit_partial_sums_station_blacklist_preserves_elevation_filter(
+    station_builder, monkeypatch
+):
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "1")
+    station_builder.load_spec["cluster"].query.side_effect = None
+    station_builder._region_bounds_cache["region"] = {
+        "br_lat": 0,
+        "br_lon": 20,
+        "tl_lat": 20,
+        "tl_lon": 0,
+    }
+    station_builder.load_spec["cluster"].query.return_value = [
+        {
+            "name": name,
+            "geo": [
+                {
+                    "firstTime": 0,
+                    "lastTime": 10,
+                    "lat": 10,
+                    "lon": 10,
+                    "elev": elevation,
+                }
+            ],
+        }
+        for name, elevation in [
+            ("KAAA", 0),
+            ("KBBB", 25),
+            ("KCCC", None),
+            ("KDDD", 9999),
+        ]
+    ]
+    assert station_builder.get_stations_for_region_by_sort("region", 5) == ["KAAA"]
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    assert station_builder.get_stations_for_region_by_sort("region", 5) == [
+        "KAAA",
+        "KBBB",
+    ]
+
+
+def test_unit_partial_sums_raob_station_blacklist(station_builder, monkeypatch):
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "1")
+    station_builder.collection = "RAOB"
+    station_builder.subset = "RAOB"
+    stations = [{"wmoid": 72469}, {"wmoid": "72470"}]
+    station_builder.load_spec["cluster"].query.side_effect = None
+    station_builder.load_spec["cluster"].query.return_value = stations
+    station_builder.load_spec["common_collection"].get.return_value.content_as = {
+        dict: {"stationIds": ["72469"]}
+    }
+
+    assert station_builder._get_station_documents() == [{"wmoid": "72470"}]
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    assert station_builder._get_station_documents() == stations
+    station_builder.load_spec["common_collection"].get.assert_called_once_with(
+        "MD:V01:RAOB:blackStationReference"
+    )
 
 
 def test_handle_sum_simple_param(dummy_builder, model_data, obs_data):

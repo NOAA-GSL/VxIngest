@@ -240,9 +240,9 @@ def test_grib_builder_one_thread_file_pattern_RRFSv2_conus_3km_ret_amdar_tps_thi
 
 @pytest.mark.integration
 def test_grib_builder_one_thread_file_pattern_RRFSv2_conus_3km_ret_test4_may2024(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    os.environ["MIN_FILE_AGE_HOURS_ENV_VAR"] = "0"
+    monkeypatch.setenv("VXINGEST_MIN_FILE_AGE_HOURS", "0")
     delete_stmnt = """DELETE
         FROM `vxdata`._default.METAR
         WHERE

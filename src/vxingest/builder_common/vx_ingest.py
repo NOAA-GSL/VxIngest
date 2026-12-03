@@ -43,7 +43,7 @@ DEFAULT_MIN_FILE_AGE_HOURS = 4
 
 def get_min_file_age_hours() -> float:
     """Return the minimum age required before an input file is processed."""
-    configured_hours = os.environ.get("MIN_FILE_AGE_HOURS_ENV_VAR")
+    configured_hours = os.environ.get(MIN_FILE_AGE_HOURS_ENV_VAR)
     if configured_hours is None:
         return DEFAULT_MIN_FILE_AGE_HOURS
 

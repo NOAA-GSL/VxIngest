@@ -65,6 +65,7 @@ def test_unit_get_file_list_respects_minimum_file_age(
     two_hours_ago = (input_file.stat().st_mtime - 2 * 3600,) * 2
     os.utime(input_file, two_hours_ago)
 
+    monkeypatch.setenv("MIN_FILE_AGE_HOURS_ENV_VAR", "0")
     monkeypatch.delenv("VXINGEST_MIN_FILE_AGE_HOURS", raising=False)
     assert vx_ingest.get_file_list("SELECT", tmp_path, "*.grib2", "") == []
 

@@ -239,6 +239,27 @@ def test_grib_builder_one_thread_file_pattern_RRFSv2_conus_3km_ret_amdar_tps_thi
 
 
 @pytest.mark.integration
+def test_grib_builder_one_thread_file_pattern_RRFSv2_conus_3km_ret_test4_may2024(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("VXINGEST_MIN_FILE_AGE_HOURS", "0")
+    delete_stmnt = """DELETE
+        FROM `vxdata`._default.METAR
+        WHERE
+        subset='METAR'
+        AND type='DF'
+        AND fileType='grib2'
+        AND originType='RRFSv2_conus_3km_ret_test4_may2024-TEST';"""
+
+    run_runtime_one_thread_file_pattern_test(
+        tmp_path=tmp_path,
+        job_id="JS:METAR:MODEL:RRFSv2_conus_3km_ret_test4_may2024-TEST:schedule:job:V01",
+        failure_prefix="TestGribBuilderV01.test_grib_builder_one_thread_file_pattern_RRFSv2_conus_3km_ret_test4_may2024-TEST",
+        delete_stmnt=delete_stmnt,
+    )
+
+
+@pytest.mark.integration
 def test_grib_builder_one_thread_file_pattern_rrfs_a_conus(tmp_path: Path):
     """test gribBuilder with one thread.
     This test verifies the resulting data file against the one that is in couchbase already

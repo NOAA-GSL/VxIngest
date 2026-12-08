@@ -150,6 +150,32 @@ class PartialSumsBuilder(Builder):
         self.scope = None
         self.collection = None
 
+    def _construct_obs_id(self, fve, obs_placeholder):
+        """Construct observation ID using ingest document's model as authoritative source.
+        Removes forecast length and replaces the model component with obs_placeholder.
+        Args:
+            fve: dict with 'id' and 'fcstLen' keys
+            obs_placeholder: string to replace model with (e.g., "obs" or "OBS:prepbufr")
+        Returns:
+            observation document ID
+        """
+        # Remove fcstLen suffix
+        model_id_no_len = re.sub(":" + str(fve["fcstLen"]) + "$", "", fve["id"])
+        # Split the ID and replace the model component (position 3: DD:V01:SUBSET:MODEL:...)
+        parts = model_id_no_len.split(":")
+        if len(parts) >= 4:
+            # Replace the model part (index 3) with obs_placeholder
+            parts[3] = obs_placeholder
+            return ":".join(parts)
+        else:
+            # Fallback to old regex behavior if structure is unexpected
+            logger.warning(
+                "%s: unexpected model id structure: %s, falling back to regex",
+                self.__class__.__name__,
+                model_id_no_len,
+            )
+            return re.sub(self.model, obs_placeholder, model_id_no_len)
+
     def derive_id(self, **kwargs):
         """
         This is a private method to derive a document id from the current station,
@@ -403,23 +429,12 @@ class PartialSumsBuilder(Builder):
                             str(_e),
                         )
 
-                    # get the models and obs for this fve
-                    # remove the fcstLen part
+                    # construct obs_id using ingest document's model as authoritative source
                     match self.subset:
                         case "RAOB":
-                            # example DD:V01:RAOB:OBS:prepbufr:1000:1712685600
-                            obs_id = re.sub(
-                                ":" + str(fve["fcstLen"]) + "$", "", fve["id"]
-                            )
-                            # substitute the model part for obs
-                            obs_id = re.sub(self.model, "OBS:prepbufr", obs_id)
+                            obs_id = self._construct_obs_id(fve, "OBS:prepbufr")
                         case "METAR":
-                            # example DD:V01:METAR:obs:1721804400
-                            obs_id = re.sub(
-                                ":" + str(fve["fcstLen"]) + "$", "", fve["id"]
-                            )
-                            # substitute the model part for obs
-                            obs_id = re.sub(self.model, "obs", obs_id)
+                            obs_id = self._construct_obs_id(fve, "obs")
                         case _:
                             raise ValueError(
                                 f"Unsupported subset: {self.subset} cannot determine obs id"

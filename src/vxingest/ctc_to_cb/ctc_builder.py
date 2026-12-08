@@ -122,6 +122,32 @@ class CTCBuilder(Builder):
         self.collection = None
         self.first_last_params = None
 
+    def _construct_obs_id(self, fve, obs_placeholder):
+        """Construct observation ID using ingest document's model as authoritative source.
+        Removes forecast length and replaces the model component with obs_placeholder.
+        Args:
+            fve: dict with 'id' and 'fcstLen' keys
+            obs_placeholder: string to replace model with (e.g., "obs" or "OBS:prepbufr")
+        Returns:
+            observation document ID
+        """
+        # Remove fcstLen suffix
+        model_id_no_len = re.sub(":" + str(fve["fcstLen"]) + "$", "", fve["id"])
+        # Split the ID and replace the model component (position 3: DD:V01:SUBSET:MODEL:...)
+        parts = model_id_no_len.split(":")
+        if len(parts) >= 4:
+            # Replace the model part (index 3) with obs_placeholder
+            parts[3] = obs_placeholder
+            return ":".join(parts)
+        else:
+            # Fallback to old regex behavior if structure is unexpected
+            logger.warning(
+                "%s: unexpected model id structure: %s, falling back to regex",
+                self.__class__.__name__,
+                model_id_no_len,
+            )
+            return re.sub(self.model, obs_placeholder, model_id_no_len)
+
     def derive_id(self, **kwargs):
         """
         This is a private method to derive a document id from the current station,
@@ -333,10 +359,8 @@ class CTCBuilder(Builder):
                         )
 
                     # get the models and obs for this fve
-                    # remove the fcstLen part
-                    obs_id = re.sub(":" + str(fve["fcstLen"]) + "$", "", fve["id"])
-                    # substitute the model part for obs
-                    obs_id = re.sub(self.model, "obs", obs_id)
+                    # construct obs_id using ingest document's model as the authoritative source
+                    obs_id = self._construct_obs_id(fve, "obs")
                     logger.debug("Looking up model document: %s", fve["id"])
                     try:
                         # Use a singleton to avoid redundant gets for the same model doc
@@ -413,7 +437,7 @@ class CTCBuilder(Builder):
                         logger.info(
                             "%s handle_fcstValidEpochs: obs document %s was not found! ",
                             self.__class__.__name__,
-                            fve["id"],
+                            obs_id,
                         )
                 except Exception as _e:
                     logger.exception(

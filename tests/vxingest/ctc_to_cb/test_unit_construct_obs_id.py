@@ -1,7 +1,5 @@
 """Test that observation ID construction uses ingest document model as authoritative source."""
 
-import pytest
-
 from vxingest.ctc_to_cb.ctc_builder import CTCBuilder
 
 

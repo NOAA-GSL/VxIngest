@@ -301,12 +301,12 @@ class FakeCluster:
 
     def query(self, statement, read_only=True):
         self.statements.append(statement)
+        if "docType='SUMS'" in statement:
+            return [3000]
         if "maxObsEpoch" in statement:
             return [{"minObsEpoch": 1000, "maxObsEpoch": 5000}]
         if "maxModelEpoch" in statement:
             return [{"minModelEpoch": 2000, "maxModelEpoch": 6000}]
-        if "docType='SUMS'" in statement:
-            return [3000]
         return []
 
 
@@ -335,9 +335,19 @@ def test_build_document_bounds_partial_sums_like_ctc():
 
     assert builder.build_document(ingest_document_id) == {}
 
-    sums_query = cluster.statements[2]
-    model_query = cluster.statements[3]
-    obs_query = cluster.statements[4]
+    sums_query = next(
+        statement for statement in cluster.statements if "docType='SUMS'" in statement
+    )
+    model_query = next(
+        statement
+        for statement in cluster.statements
+        if "fve.fcstValidEpoch" in statement
+    )
+    obs_query = next(
+        statement
+        for statement in cluster.statements
+        if "obs.fcstValidEpoch" in statement
+    )
     assert "AND fcstValidEpoch >= 2500" in sums_query
     assert "AND fcstValidEpoch <= 4500" in sums_query
     assert "AND fve.fcstValidEpoch >= 3000" in model_query
@@ -346,7 +356,11 @@ def test_build_document_bounds_partial_sums_like_ctc():
     assert "AND obs.fcstValidEpoch <= 4500" in obs_query
 
 
-def test_partial_sums_region_station_queries_cached_but_geo_filter_remains_epoch_specific():
+def test_partial_sums_region_station_queries_cached_but_geo_filter_remains_epoch_specific(
+    monkeypatch,
+):
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
+
     class StationQueryCluster:
         def __init__(self):
             self.statements = []
@@ -388,17 +402,20 @@ def test_partial_sums_region_station_queries_cached_but_geo_filter_remains_epoch
     builder.subset = "METAR"
     builder._region_bounds_cache = {}
     builder._station_geo_metadata_cache = {}
+    builder._blacklisted_station_ids = None
 
     assert builder.get_stations_for_region_by_sort("region", 5) == ["KAAA"]
     assert builder.get_stations_for_region_by_sort("region", 15) == []
     assert len(cluster.statements) == 2
 
 
-def test_empty_raob_station_list_is_cached():
+def test_empty_raob_station_list_is_cached(monkeypatch):
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
+
     class EmptyResultCluster:
         query_count = 0
 
-        def query(self, _statement):
+        def query(self, _statement, read_only=True):
             self.query_count += 1
             return iter(())
 
@@ -412,6 +429,7 @@ def test_empty_raob_station_list_is_cached():
     builder.collection = "collection"
     builder.subset = "RAOB"
     builder._station_documents_cache = {}
+    builder._blacklisted_station_ids = None
 
     assert builder._get_station_documents() == []
     assert builder._get_station_documents() == []

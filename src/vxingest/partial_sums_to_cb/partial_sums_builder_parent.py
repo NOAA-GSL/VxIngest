@@ -545,9 +545,9 @@ class PartialSumsBuilder(Builder):
         }
 
         1) get stations from couchbase and filter them so that we retain only the ones for this models region
-        2) get the latest fcstValidEpoch for the partialsums's for this model and region.
+        2) get the latest fcstValidEpoch for the partialsums's for this model and region (unfiltered - from the top level model field).
         3) get the intersection of the fcstValidEpochs that correspond for this model and the obs
-        for all fcstValidEpochs greater than the first partialsums.
+        for all fcstValidEpochs greater than the first partialsums (unfiltered - from the top level model field).
         4) if we have asked for profiling go ahead and do it
         5) iterate the fcstValidEpochs an get the models and obs for each fcstValidEpoch
         6) Within the fcstValidEpoch loop iterate the model fcstLen's and handle a document for each
@@ -570,6 +570,9 @@ class PartialSumsBuilder(Builder):
 
             self.ingest_document = self.load_spec["ingest_documents"][queue_element]
             self.model = self.ingest_document["model"]
+            self.template_model = self.ingest_document["template"].get(
+                "model", self.model
+            )
             self.region = self.ingest_document["region"]
             self.sub_doc_type = self.ingest_document["subDocType"]
             self.variable = self.ingest_document["subDocType"].lower()
@@ -589,7 +592,7 @@ class PartialSumsBuilder(Builder):
             )
 
             # get the first and last fcstValidEpoch for the {self.subset} OBS.
-            # This qualifies the allowed range of fcstValidEpochs that will be processed.
+            # This qualifies the allowed range of fcstValidEpochs that will be processed. These are unfiltered.
             # NOTE: dataVersion is only valid for METAR
             data_version_clause = ""
             if {self.subset} == "METAR":
@@ -632,7 +635,8 @@ class PartialSumsBuilder(Builder):
                 )
                 return self.get_document_map()
 
-            # get the first and last fcstValidEpoch for the model for which this SUMS will be derived.
+            # get the first and last fcstValidEpoch for the model for which this SUMS will be derived. This is unfiltered
+            # so it uses the top level model field in the ingest document.
             stmnt = f"""SELECT MAX({self.subset}.fcstValidEpoch) maxModelEpoch, MIN({self.subset}.fcstValidEpoch) minModelEpoch
                         FROM `{self.bucket}`.{self.scope}.{self.collection}
                         WHERE type="DD"
@@ -671,7 +675,7 @@ class PartialSumsBuilder(Builder):
                 return self.get_document_map()
 
             # determine the minimum and maximum fcstValidEpochs that can be processed.
-            # This is the earliest and latest fcstValidEpoch for which there are both obs and model data for this model.
+            # This is the earliest and latest fcstValidEpoch for which there are both obs and model data for this model. This is unfiltered.
             minAllowed_fcst_valid_epochs = max(
                 minObs_fcst_valid_epochs,
                 minModel_fcst_valid_epochs,
@@ -709,15 +713,16 @@ class PartialSumsBuilder(Builder):
                 )
                 return self.get_document_map()
 
-            # Get the latest fcstValidEpoch for SUMS currently in the database for this model and region.
-            # bounded by the min_valid_epochs and max_valid_epochs derived above.
+            # Get the latest fcstValidEpoch for SUMS currently in the database for this template model and region. This might be filtered
+            # so it uses the template['model'] field.
+            # It is bounded by the min_valid_epochs and max_valid_epochs derived above.
             # If there are no SUMS for this model and region in the database it will be min_valid_epochs.
             stmnt = f"""SELECT RAW MAX({self.subset}.fcstValidEpoch)
                     FROM `{self.bucket}`.{self.scope}.{self.collection}
                     WHERE type='DD'
                     AND docType='SUMS'
                     AND subDocType='{self.sub_doc_type}'
-                    AND model='{self.model}'
+                    AND model='{self.template_model}'
                     AND region='{self.region}'
                     AND version='V01'
                     AND subset='{self.subset}'
@@ -743,11 +748,11 @@ class PartialSumsBuilder(Builder):
                 else min_valid_epochs
             )
             # Get the intersection of the model fcstValidEpochs that correspond for this
-            # model and the obs for all fcstValidEpochs greater than the max_ctc_fcst_valid_epochs ctc
+            # ingest model and the obs for all fcstValidEpochs greater than the max_partialsums_fcst_valid_epochs
             # and less than the max_valid_epochs.
             # This could be done with implicit join but this seems to be faster with two queries when the results are large.
-            # get the model fcstValidEpochs (models don't have regions) that are > the last ctc epoch
-            # for the lower boundary use the max_ctc_fcst_valid_epochs derived above.
+            # get the model fcstValidEpochs (models don't have regions) that are > the last partial_sums epoch
+            # for the lower boundary use the max_partialsums_fcst_valid_epochs derived above.
             _tmp_model_fve = []
             try:
                 stmnt = f"""SELECT fve.fcstValidEpoch, fve.fcstLen, meta().id

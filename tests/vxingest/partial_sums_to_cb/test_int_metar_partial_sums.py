@@ -169,6 +169,9 @@ def test_get_stations_geo_search():
     load_spec = {}
     load_spec["cluster"] = cluster
     load_spec["collection"] = collection
+    load_spec["common_collection"] = (
+        cluster.bucket(_bucket).scope(_scope).collection("COMMON")
+    )
     load_spec["ingest_document_ids"] = [
         f"MD:V01:{_collection}:HRRR_OPS:ALL_HRRR:SUMS:SURFACE:ingest"
     ]
@@ -394,14 +397,17 @@ def _run_sums_builder_test(credentials_file, id, job_id, outdir, model, region):
 
 
 @pytest.mark.integration
-def test_ps_surface_data_hrrr_ops_all_hrrr():
+def test_ps_surface_data_hrrr_ops_all_hrrr(monkeypatch):
     """
     This test is a comprehensive test of the partialSumsBuilder data. It will retrieve SUMS documents
     for a specific fcstValidEpoch from couchbase and calculate the SUM's for the same fcstValidEpoch.
     It then compares the data with assertions. The intent is to
     demonstrate that the data transformation from input model obs pairs is being done
     corrctly.
+
+    Compare the stored SUMS reference using unfiltered stations.
     """
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
 
     _calculate_and_compare_sums(
         job_id="JS:METAR:SUMS:RRFSv1_conus_3km_ret_RRFS_jul2024:schedule:job:V01",

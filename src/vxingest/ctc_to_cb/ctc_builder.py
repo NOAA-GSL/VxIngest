@@ -487,6 +487,9 @@ class CTCBuilder(Builder):
 
             self.ingest_document = self.load_spec["ingest_documents"][queue_element]
             self.model = self.ingest_document["model"]
+            self.template_model = self.ingest_document["template"].get(
+                "model", self.model
+            )
             self.region = self.ingest_document["region"]
             self.sub_doc_type = self.ingest_document["subDocType"]
             self.variable = self.ingest_document["subDocType"].lower()
@@ -628,7 +631,7 @@ class CTCBuilder(Builder):
                 WHERE type='DD'
                 AND docType='CTC'
                 AND subDocType='{self.sub_doc_type}'
-                AND model='{self.model}'
+                AND model='{self.template_model}'
                 AND region='{self.region}'
                 AND version='V01'
                 AND subset='{self.subset}'

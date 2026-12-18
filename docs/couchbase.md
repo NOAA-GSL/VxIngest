@@ -38,9 +38,8 @@ BUILD INDEX ON mdata (( SELECT RAW name FROM system:indexes WHERE keyspace_id = 
 ## Station blacklist
 
 CTC and partial sums station lookups exclude blacklisted stations only when
-`VXINGEST_FILTER_BLACKLISTED_STATIONS=1`. Filtering is disabled by default;
-an unset variable or any value other than `1` makes the helper return an empty
-set without reading the blacklist document.
+`VXINGEST_FILTER_BLACKLISTED_STATIONS` is set. Filtering is disabled when the
+variable is unset; any set value, including an empty string, enables filtering.
 
 When enabled, the blacklist is read from the worker's COMMON collection
 (`vxdata._default.COMMON` by default), using the document ID

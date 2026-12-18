@@ -108,14 +108,10 @@ def test_unit_station_lookups_exclude_blacklisted_stations(
         "_get_station_geo_metadata",
     ],
 )
-@pytest.mark.parametrize("enabled", [None, "0"])
 def test_unit_disabled_station_filter_does_not_read_blacklist(
-    station_builder, monkeypatch, method, enabled
+    station_builder, monkeypatch, method
 ):
-    if enabled is None:
-        monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS")
-    else:
-        monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", enabled)
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", raising=False)
 
     expected = (
         ["KBBB", "KAAA", "KCCC"]
@@ -127,6 +123,18 @@ def test_unit_disabled_station_filter_does_not_read_blacklist(
     station_builder.load_spec["common_collection"].get.assert_not_called()
 
 
+@pytest.mark.parametrize("value", ["", "0", "false"])
+def test_unit_any_set_station_filter_value_enables_filtering(
+    station_builder, monkeypatch, value
+):
+    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", value)
+
+    assert station_builder.get_stations_for_region_by_sort("region", 5) == ["KAAA"]
+    station_builder.load_spec["common_collection"].get.assert_called_once_with(
+        "MD:V01:METAR:blackStationReference"
+    )
+
+
 def test_unit_disabling_station_filter_bypasses_cached_blacklist(
     station_builder, monkeypatch
 ):
@@ -136,7 +144,7 @@ def test_unit_disabling_station_filter_bypasses_cached_blacklist(
         "UNKNOWN",
     }
 
-    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS")
     assert station_builder._get_blacklisted_station_ids() == set()
     assert station_builder.get_stations_for_region_by_sort("region", 5) == [
         "KAAA",

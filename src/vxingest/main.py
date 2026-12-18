@@ -63,6 +63,7 @@ logging.basicConfig(
 # Get a logger with this module's name to help with debugging
 logger = logging.getLogger(__name__)
 
+
 def _is_testing_mode() -> bool:
     """Check if TESTING mode is enabled via environment variable.
 

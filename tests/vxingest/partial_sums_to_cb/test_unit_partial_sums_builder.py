@@ -339,10 +339,14 @@ def test_build_document_bounds_partial_sums_like_ctc():
         statement for statement in cluster.statements if "docType='SUMS'" in statement
     )
     model_query = next(
-        statement for statement in cluster.statements if "fve.fcstValidEpoch" in statement
+        statement
+        for statement in cluster.statements
+        if "fve.fcstValidEpoch" in statement
     )
     obs_query = next(
-        statement for statement in cluster.statements if "obs.fcstValidEpoch" in statement
+        statement
+        for statement in cluster.statements
+        if "obs.fcstValidEpoch" in statement
     )
     assert "AND fcstValidEpoch >= 2500" in sums_query
     assert "AND fcstValidEpoch <= 4500" in sums_query

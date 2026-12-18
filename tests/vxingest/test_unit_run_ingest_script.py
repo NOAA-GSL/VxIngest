@@ -72,6 +72,49 @@ def test_metadata_updater_optional(script_environment, enabled, runs_updater):
         )
 
 
+@pytest.mark.parametrize(
+    ("blacklist", "file_age"),
+    [(None, None), ("", ""), ("0", "0"), ("True", "1.5")],
+)
+def test_ingest_container_receives_optional_settings(
+    script_environment, blacklist, file_age
+):
+    settings = {
+        "VXINGEST_FILTER_BLACKLISTED_STATIONS": blacklist,
+        "VXINGEST_MIN_FILE_AGE_HOURS": file_age,
+    }
+    script_environment["VX_METADATA_UPDATER_ENABLED"] = "0"
+    for name, value in settings.items():
+        if value is None:
+            script_environment.pop(name, None)
+        else:
+            script_environment[name] = value
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "JS:METAR:SUMS:TEST"],
+        env=script_environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "SUCCESS - Run completed" in result.stdout
+    ingest_call = next(
+        line
+        for line in Path(script_environment["DOCKER_CALLS"]).read_text().splitlines()
+        if "test-ingest" in line
+    )
+    ingest_args = ingest_call.split()
+    for name, value in settings.items():
+        if value is None:
+            assert not any(arg.startswith(f"{name}=") for arg in ingest_args)
+        else:
+            index = ingest_args.index(f"{name}={value}")
+            assert ingest_args[index - 1] == "--env"
+
+
 def test_metadata_updater_skipped_when_ingest_fails(script_environment):
     script_environment["FAIL_INGEST"] = "1"
 

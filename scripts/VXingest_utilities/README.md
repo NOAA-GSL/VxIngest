@@ -62,6 +62,8 @@ cd ${HOME}/VxIngest
 - DOCKER_RUN_USER (default: host uid:gid)
 - VXINGEST_DOCKER_USER (default: DOCKER_RUN_USER)
 - LOG_LEVEL (default: INFO)
+- VXINGEST_FILTER_BLACKLISTED_STATIONS (unset disables filtering; any set value enables it)
+- VXINGEST_MIN_FILE_AGE_HOURS (default: 4; non-negative number of hours)
 - VXIMPORTER_IMAGE (default: ghcr.io/noaa-gsl/vximporter:latest)
 - VXIMPORTER_DOCKER_USER (default: DOCKER_RUN_USER)
 - VXIMPORTER_WORKERS (default: 16)

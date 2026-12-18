@@ -44,7 +44,7 @@ class Builder:
         self.do_profiling = False
 
     def _get_blacklisted_station_ids(self) -> set[str]:
-        if os.environ.get("VXINGEST_FILTER_BLACKLISTED_STATIONS") != "1":
+        if os.environ.get("VXINGEST_FILTER_BLACKLISTED_STATIONS") is None:
             return set()
         if self._blacklisted_station_ids is None:
             document_id = f"MD:V01:{self.collection}:blackStationReference"

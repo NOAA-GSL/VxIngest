@@ -95,7 +95,7 @@ def station_builder():
         "_get_station_geo_metadata",
     ],
 )
-@pytest.mark.parametrize("enabled", [None, "0", "1"])
+@pytest.mark.parametrize("enabled", [None, "", "0", "1"])
 def test_unit_partial_sums_station_blacklist(
     station_builder, monkeypatch, method, enabled
 ):
@@ -116,8 +116,8 @@ def test_unit_partial_sums_station_blacklist(
                 else lookup("region")
             )
             expected = ["KAAA", "KBBB"]
-        assert stations == (["KAAA"] if enabled == "1" else expected)
-    if enabled == "1":
+        assert stations == (["KAAA"] if enabled is not None else expected)
+    if enabled is not None:
         builder.load_spec["common_collection"].get.assert_called_once_with(
             "MD:V01:METAR:blackStationReference"
         )
@@ -157,7 +157,7 @@ def test_unit_partial_sums_station_blacklist_preserves_elevation_filter(
         ]
     ]
     assert station_builder.get_stations_for_region_by_sort("region", 5) == ["KAAA"]
-    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS")
     assert station_builder.get_stations_for_region_by_sort("region", 5) == [
         "KAAA",
         "KBBB",
@@ -176,7 +176,7 @@ def test_unit_partial_sums_raob_station_blacklist(station_builder, monkeypatch):
     }
 
     assert station_builder._get_station_documents() == [{"wmoid": "72470"}]
-    monkeypatch.setenv("VXINGEST_FILTER_BLACKLISTED_STATIONS", "0")
+    monkeypatch.delenv("VXINGEST_FILTER_BLACKLISTED_STATIONS")
     assert station_builder._get_station_documents() == stations
     station_builder.load_spec["common_collection"].get.assert_called_once_with(
         "MD:V01:RAOB:blackStationReference"

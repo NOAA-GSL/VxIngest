@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import shutil
+import socket
 import sys
 import tarfile
 import time
@@ -38,6 +39,27 @@ from vxingest.log_config import (
 from vxingest.netcdf_to_cb.run_ingest_threads import VXIngest as NetCDFIngest
 from vxingest.partial_sums_to_cb.run_ingest_threads import VXIngest as PartialSumsIngest
 
+# 1. Capture the container ID (hostname) once at startup
+# If we aren't running inside a container, this will just be the hostname of the machine.
+CONTAINER_ID = socket.gethostname()
+
+# 2. Inject it into every LogRecord
+old_factory = logging.getLogRecordFactory()
+
+
+def record_factory(*args, **kwargs) -> logging.LogRecord:
+    """Create a log record that identifies the process host/container."""
+    record = old_factory(*args, **kwargs)
+    record.container_id = CONTAINER_ID
+    return record
+
+
+logging.setLogRecordFactory(record_factory)
+# 3. Reference %(container_id)s in log format
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(container_id)s] %(levelname)s: %(message)s",
+)
 # Get a logger with this module's name to help with debugging
 logger = logging.getLogger(__name__)
 

@@ -135,9 +135,10 @@ def worker_log_configurer(queue):
     """Configures logging for multiprocess workers
 
     Needs to be called at the start of the worker's Process.Run() method"""
-    h = logging.handlers.QueueHandler(queue)  # Just the one handler needed
     root = logging.getLogger()
-    root.addHandler(h)
+    for handler in root.handlers[:]:
+        root.removeHandler(handler)
+    root.addHandler(logging.handlers.QueueHandler(queue))
     root.setLevel(
         logging.DEBUG
     )  # Send everything to the log queue and let the root logger filter

@@ -1,4 +1,7 @@
 import logging
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -38,3 +41,32 @@ def test_get_loglevel_uses_log_level_env_var(monkeypatch, loglevel, expected):
 def test_parse_loglevel_rejects_unknown_loglevel():
     with pytest.raises(ValueError, match=LOG_LEVEL_ENV_VAR):
         parse_loglevel("VERBOSE")
+
+
+@pytest.mark.parametrize(("level", "expected_debug_count"), [("INFO", 0), ("DEBUG", 1)])
+def test_worker_logging_respects_listener_level(level, expected_debug_count):
+    script = """
+import logging
+import queue
+
+from vxingest.log_config import configure_logging, worker_log_configurer
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+log_queue = queue.Queue()
+listener = configure_logging(log_queue)
+worker_log_configurer(log_queue)
+logger = logging.getLogger("worker")
+logger.debug("worker-debug-message")
+logger.info("worker-info-message")
+listener.stop()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "LOG_LEVEL": level},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stderr.count("worker-debug-message") == expected_debug_count
+    assert result.stderr.count("worker-info-message") == 1

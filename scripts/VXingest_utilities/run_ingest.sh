@@ -51,6 +51,8 @@ Optional environment:
 	DOCKER_RUN_USER                    Default: <host uid>:<host gid>
 	VXINGEST_DOCKER_USER               Default: DOCKER_RUN_USER
 	LOG_LEVEL                          Default: INFO
+	VXINGEST_FILTER_BLACKLISTED_STATIONS  Unset disables filtering; any set value enables it
+	VXINGEST_MIN_FILE_AGE_HOURS        Default: 4
 	VXIMPORTER_IMAGE                   Default: ghcr.io/noaa-gsl/vximporter:latest
 	VXIMPORTER_DOCKER_USER             Default: DOCKER_RUN_USER
 	VXIMPORTER_WORKERS                 Default: 16
@@ -383,6 +385,12 @@ run_this_job() {
 	fi
 	if [ -n "${LOG_LEVEL:-}" ]; then
 		ingest_args+=(--env "LOG_LEVEL=${LOG_LEVEL}")
+	fi
+	if [ "${VXINGEST_FILTER_BLACKLISTED_STATIONS+x}" ]; then
+		ingest_args+=(--env "VXINGEST_FILTER_BLACKLISTED_STATIONS=${VXINGEST_FILTER_BLACKLISTED_STATIONS}")
+	fi
+	if [ "${VXINGEST_MIN_FILE_AGE_HOURS+x}" ]; then
+		ingest_args+=(--env "VXINGEST_MIN_FILE_AGE_HOURS=${VXINGEST_MIN_FILE_AGE_HOURS}")
 	fi
 
 	echo "Running VxIngest container: ${vxingest_image}; log: ${ingest_log_file}"
